@@ -15,30 +15,32 @@ public class HomeController : Controller
         _airQualityService = airQualityService;
     }
 
-    [HttpGet]
-    public async Task<IActionResult> Index(string? city, DateTime? start, DateTime? end)
+   [HttpGet]
+    public async Task<IActionResult> Index(string? city, string? range)
     {
-        // 1. Haal de beschikbare steden op uit de backend API (/api/air/cities)
+    var selectedRange = string.IsNullOrWhiteSpace(range) ? "7days" : range;
+    var (queryStart, queryEnd, queryType) = GetRangeParameters(selectedRange);
+    var selectedCityName = string.IsNullOrWhiteSpace(city) ? "Amsterdam" : city;
+
+    try
+    {
         var availableCities = await _airQualityService.GetAvailableCitiesAsync();
 
-        // 2. Bepaal de gekozen stad (default naar Amsterdam of de eerste stad uit de API)
-        var selectedCityName = string.IsNullOrWhiteSpace(city)
-            ? (availableCities.FirstOrDefault() ?? "Amsterdam")
-            : city;
+        if (string.IsNullOrWhiteSpace(city))
+            selectedCityName = availableCities.FirstOrDefault() ?? "Amsterdam";
 
-        // Default startdatum op 2 dagen geleden zetten als er niets is gekozen, 
-        // zodat je direct de opgebouwde historie in de grafiek ziet
-        var queryStart = start ?? DateTime.Today.AddDays(-7);
-        var queryEnd = end ?? DateTime.Today.AddDays(4);
+        // Haal nu alléén de gevraagde periode en het gevraagde type op uit de API
+        var samples = await _airQualityService.GetAirQualityHistoryAsync(selectedCityName, queryStart, queryEnd, queryType);
 
-        // 3. Haal de historie + actuele metingen op uit jouw eigen API
-        var samples = await _airQualityService.GetAirQualityHistoryAsync(selectedCityName, queryStart, queryEnd);
-        var latestSample = samples.LastOrDefault(s => !s.IsForecast);
+        // Bij 'forecast' is er geen actuele sample; pak dan het eerstvolgende voorspelde uur voor de kaartjes
+        var latestSample = selectedRange == "forecast"
+            ? samples.FirstOrDefault()
+            : samples.LastOrDefault(s => !s.IsForecast);
 
-        // 4. Bouw het ViewModel
         var viewModel = new AirQualityView
         {
             SelectedCity = selectedCityName,
+            SelectedRange = selectedRange,
             StartDate = queryStart,
             EndDate = queryEnd,
             AvailableCities = availableCities.Select(c => new SelectListItem
@@ -50,40 +52,68 @@ public class HomeController : Controller
             LatestSample = latestSample,
             HistorySamples = samples,
             ErrorMessage = latestSample == null
-                ? $"Kon geen gegevens ophalen voor {selectedCityName}. Controleer of de backend API draait."
+                ? $"Geen metingen gevonden voor {selectedCityName} in de gekozen periode."
                 : null
         };
 
         return View(viewModel);
     }
+    catch (InvalidOperationException ex)
+    {
+        return View(new AirQualityView
+        {
+            SelectedCity = selectedCityName,
+            SelectedRange = selectedRange,
+            StartDate = queryStart,
+            EndDate = queryEnd,
+            ErrorMessage = ex.Message
+        });
+    }
+}
 
-    [HttpGet]
-    public async Task<IActionResult> Vergelijken(string? cityA, string? cityB, DateTime? start, DateTime? end)
+private static (DateTime start, DateTime end, string type) GetRangeParameters(string range, bool onlyActual = false)
+{
+    var now = DateTime.Now;
+    return range switch
+    {
+        "today" => (now.Date, now, onlyActual ? "actual" : "both"),
+        "2days" => (now.AddDays(-2), now, onlyActual ? "actual" : "both"),
+        "forecast" => (now, now.AddDays(4), "forecast"),
+        _ => (now.AddDays(-7), now, onlyActual ? "actual" : "both") // default: "7days"
+    };
+
+}
+
+[HttpGet]
+public async Task<IActionResult> Vergelijken(string? cityA, string? cityB, string? range)
+{
+    var selectedRange = string.IsNullOrWhiteSpace(range) ? "7days" : range;
+    var (queryStart, queryEnd, queryType) = GetRangeParameters(selectedRange, onlyActual: selectedRange != "forecast");
+
+    try
     {
         var availableCities = await _airQualityService.GetAvailableCitiesAsync();
 
         cityA ??= availableCities.FirstOrDefault() ?? "Amsterdam";
         cityB ??= availableCities.Skip(1).FirstOrDefault() ?? "Parijs";
 
-        var queryStart = start ?? DateTime.Today.AddDays(-7);
-        var queryEnd = end ?? DateTime.Today.AddDays(4);
-
-        // Haal beide steden parallel op uit jouw eigen backend API
-        var taskA = _airQualityService.GetAirQualityHistoryAsync(cityA, queryStart, queryEnd);
-        var taskB = _airQualityService.GetAirQualityHistoryAsync(cityB, queryStart, queryEnd);
+        // Haal beide steden parallel op met het gekozen tijdsvenster en rijtype
+        var taskA = _airQualityService.GetAirQualityHistoryAsync(cityA, queryStart, queryEnd, queryType);
+        var taskB = _airQualityService.GetAirQualityHistoryAsync(cityB, queryStart, queryEnd, queryType);
 
         await Task.WhenAll(taskA, taskB);
 
         var samplesA = await taskA;
         var samplesB = await taskB;
 
-        var latestA = samplesA.LastOrDefault(s => !s.IsForecast);
-        var latestB = samplesB.LastOrDefault(s => !s.IsForecast);
+        var latestA = selectedRange == "forecast" ? samplesA.FirstOrDefault() : samplesA.LastOrDefault();
+        var latestB = selectedRange == "forecast" ? samplesB.FirstOrDefault() : samplesB.LastOrDefault();
 
         var viewModel = new CompareAirQualityViewModel
         {
             CityA = cityA,
             CityB = cityB,
+            SelectedRange = selectedRange,
             StartDate = queryStart,
             EndDate = queryEnd,
             AvailableCities = availableCities.Select(c => new SelectListItem
@@ -96,10 +126,24 @@ public class HomeController : Controller
             HistoryCityA = samplesA,
             HistoryCityB = samplesB,
             ErrorMessage = (latestA == null || latestB == null)
-                ? "Kon voor één of beide steden geen meetgegevens ophalen uit de backend API."
+                ? $"Geen metingen gevonden voor {(latestA == null ? cityA : cityB)} in deze periode."
                 : null
         };
 
         return View(viewModel);
     }
+    catch (InvalidOperationException ex)
+    {
+        return View(new CompareAirQualityViewModel
+        {
+            CityA = cityA ?? "Amsterdam",
+            CityB = cityB ?? "Parijs",
+            SelectedRange = selectedRange,
+            StartDate = queryStart,
+            EndDate = queryEnd,
+            ErrorMessage = ex.Message
+        });
+    }
+}
+
 }

@@ -27,6 +27,8 @@ public class CompareAirQualityViewModel
     public bool IsCityBBetter => LatestCityA?.EuropeanAqi != null && LatestCityB?.EuropeanAqi != null 
                                 && LatestCityB.EuropeanAqi < LatestCityA.EuropeanAqi;
 
+    public string SelectedRange { get; set; } = "7days";
+    
     public string ComparisonSummary
     {
         get

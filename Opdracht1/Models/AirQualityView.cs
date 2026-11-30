@@ -17,4 +17,6 @@ public class AirQualityView
     public List<AirSample> HistorySamples { get; set; } = new();
     
     public string? ErrorMessage { get; set; }
+
+    public string SelectedRange { get; set; } = "7days";
 }

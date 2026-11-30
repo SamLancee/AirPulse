@@ -162,12 +162,13 @@
         <div class="card p-3 mt-4 shadow-sm border-0">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="card-title mb-0">AQI Verloop: @Model.CityA vs. @Model.CityB</h5>
-                <select id="compareTimeFilter" class="form-select form-select-sm" style="width: auto;">
-                    <option value="today">Vandaag</option>
-                    <option value="2days">Afgelopen 2 dagen</option>
-                    <option value="7days" selected>Afgelopen 7 dagen</option>
-                    <option value="forecast">Voorspelling</option>
-                </select>
+                <select id="compareTimeFilter" class="form-select form-select-sm" style="width: auto;"
+                    onchange="window.location.href = '?cityA=@Uri.EscapeDataString(Model.CityA)&cityB=@Uri.EscapeDataString(Model.CityB)&range=' + this.value">
+                <option value="today" selected="@(Model.SelectedRange == "today" ? "selected" : null)">Vandaag</option>
+                <option value="2days" selected="@(Model.SelectedRange == "2days" ? "selected" : null)">Afgelopen 2 dagen</option>
+                <option value="7days" selected="@(Model.SelectedRange == "7days" ? "selected" : null)">Afgelopen 7 dagen</option>
+                <option value="forecast" selected="@(Model.SelectedRange == "forecast" ? "selected" : null)">Voorspelling</option>
+            </select>
             </div>
 
             <div style="height: 320px; width: 100%;">

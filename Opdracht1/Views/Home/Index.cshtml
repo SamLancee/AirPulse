@@ -99,12 +99,13 @@
                 <h5 class="card-title mb-0">Verloop Luchtkwaliteit (@Model.SelectedCity)</h5>
                 
                 <div>
-                    <select id="timeRangeFilter" class="form-select form-select-sm" style="width: auto;">
-                        <option value="today">Vandaag</option>
-                        <option value="2days">Afgelopen 2 dagen</option>
-                        <option value="7days" selected>Afgelopen 7 dagen</option>
-                        <option value="forecast">Voorspelling</option>
-                    </select>
+                    <select id="timeRangeFilter" class="form-select form-select-sm" style="width: auto;"
+                        onchange="window.location.href = '?city=@Model.SelectedCity&range=' + this.value">
+                    <option value="today" selected="@(Model.SelectedRange == "today")">Vandaag</option>
+                    <option value="2days" selected="@(Model.SelectedRange == "2days")">Afgelopen 2 dagen</option>
+                    <option value="7days" selected="@(Model.SelectedRange == "7days")">Afgelopen 7 dagen</option>
+                    <option value="forecast" selected="@(Model.SelectedRange == "forecast")">Voorspelling</option>
+                </select>
                 </div>
             </div>
 

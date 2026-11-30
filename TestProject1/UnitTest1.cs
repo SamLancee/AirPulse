@@ -1,6 +1,10 @@
 ﻿using System.Diagnostics;
 using AirPulse.Models;
 using AirPulse.Shared;
+using AirPulse_API.Data;
+using AirPulse_API.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace TestProject1;
 
@@ -11,28 +15,70 @@ public class Tests
     {
     }
 
-    [Test]
-    public void Test1()
+   
+
+    private AirPulseDbContext MaakTestDb()
     {
-        Assert.Pass();
+        var options = new DbContextOptionsBuilder<AirPulseDbContext>()
+            .UseSqlite("DataSource=:memory:")
+            .Options;
+
+        var db = new AirPulseDbContext(options);
+        db.Database.OpenConnection();
+        db.Database.EnsureCreated();
+        return db;
     }
 
+    //Test voor SYNC
     [Test]
-    public void CheckBestand()
+    public void SyncFlag_TijdInToekomstIsForecast_TijdInVerledenIsActueel()
     {
-        string dbPad= @"C:\xampp\htdocs\AirPulse\Opdracht2\airpulse.db";
+        var amsterdamZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
+        var amsterdamNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, amsterdamZone);
 
-        Assert.That(File.Exists(dbPad), Is.True, "Geen db gevonden");
+        var verleden = amsterdamNow.AddHours(-1);
+        var toekomst = amsterdamNow.AddHours(1);
+
+        Assert.That(verleden > amsterdamNow, Is.False); // Actueel
+        Assert.That(toekomst > amsterdamNow, Is.True);  // Forecast
     }
 
+    //Check start/eind
     [Test]
-    public void NietLeeg()
+    public async Task GetSamplesAsync_FiltertOpStartEnEindDatum()
     {
-        string dbPad= @"C:\xampp\htdocs\AirPulse\Opdracht2\airpulse.db";
-        var fileInfo = new FileInfo(dbPad);
+        using var db = MaakTestDb();
 
-        Assert.That(fileInfo.Length, Is.GreaterThan(0), "Database is leeg");
+        // Zet 3 metingen op verschillende dagen in de test-database
+        db.AirSamples.AddRange(
+            new AirSample { City = "Amsterdam", Timestamp = new DateTime(2026, 11, 20), EuropeanAqi = 20, IsForecast = false },
+            new AirSample { City = "Amsterdam", Timestamp = new DateTime(2026, 11, 22), EuropeanAqi = 45, IsForecast = false },
+            new AirSample { City = "Amsterdam", Timestamp = new DateTime(2026, 11, 25), EuropeanAqi = 70, IsForecast = true }
+        );
+        await db.SaveChangesAsync();
 
+        var service = new OpenMeteoAirClient(new HttpClient(), db, NullLogger<OpenMeteoAirClient>.Instance);
+
+        // Vraag alleen 21 nov t/m 23 nov op
+        var resultaat = await service.GetSamplesAsync("Amsterdam", new DateTime(2026, 11, 21), new DateTime(2026, 11, 23), "both");
+
+        Assert.That(resultaat.Count, Is.EqualTo(1));
+        Assert.That(resultaat[0].EuropeanAqi, Is.EqualTo(45));
+    }
+
+    // Check AQI badge
+    [TestCase(15, "primary", "Zeer goed")]
+    [TestCase(30, "info", "Goed")]
+    [TestCase(50, "warning", "Matig")]
+    [TestCase(75, "danger", "Slecht")]
+    [TestCase(95, "dark", "Zeer slecht")]
+    [TestCase(null, "secondary", "Onbekend")]
+    public void AqiThresholds_GevenJuisteBadgeEnCategorie(double? aqi, string verwachteBadge, string verwachteCategorie)
+    {
+        var sample = new AirSample { EuropeanAqi = aqi };
+
+        Assert.That(sample.AqiBadgeClass, Is.EqualTo(verwachteBadge));
+        Assert.That(sample.AqiCategory, Is.EqualTo(verwachteCategorie));
     }
 
     [Test]

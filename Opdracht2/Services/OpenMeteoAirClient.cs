@@ -36,63 +36,94 @@ public class OpenMeteoAirClient : IAirQualityService
             return;
         }
 
-        var now = DateTime.UtcNow;
-        var localNow = DateTime.Now;
+    var now = DateTime.UtcNow;
+    var amsterdamZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
+    var amsterdamNow = TimeZoneInfo.ConvertTimeFromUtc(now, amsterdamZone);
 
-        for (int i = 0; i < response.Hourly.Time.Count; i++)
-{
-    if (!DateTime.TryParse(response.Hourly.Time[i], out var timestamp))
-        continue;
-
-    bool isForecast = timestamp > localNow;
-
-    // 1. Zoek specifiek naar het record van DIT type (Forecast OF Werkelijk)
-    var existingSample = await _dbContext.AirSamples
-        .FirstOrDefaultAsync(s => s.City == city.Name 
-                               && s.Timestamp == timestamp 
-                               && s.IsForecast == isForecast, cancellationToken);
-
-    if (existingSample != null)
+    // 1. Verzamel eerst alle geldige tijdstempels uit de API-response
+    var parsedEntries = new List<(int Index, DateTime Timestamp, bool IsForecast)>();
+    for (int i = 0; i < response.Hourly.Time.Count; i++)
     {
-        // Update alleen een bestaand record van hetzelfde type
-        existingSample.EuropeanAqi = response.Hourly.EuropeanAqi.ElementAtOrDefault(i);
-        existingSample.Pm25 = isForecast ? null : response.Hourly.Pm25.ElementAtOrDefault(i);
-        existingSample.Pm10 = isForecast ? null : response.Hourly.Pm10.ElementAtOrDefault(i);
-        existingSample.NitrogenDioxide = isForecast ? null : response.Hourly.NitrogenDioxide.ElementAtOrDefault(i);
-        existingSample.LastUpdated = now;
-    }
-    else
-    {
-        // 2. Bestaat er nog geen record met deze IsForecast-waarde? Voeg een NIEUWE rij toe!
-        _dbContext.AirSamples.Add(new AirSample
+        if (DateTime.TryParse(response.Hourly.Time[i], out var timestamp))
         {
-            City = city.Name,
-            Timestamp = timestamp,
-            IsForecast = isForecast,
-            EuropeanAqi = response.Hourly.EuropeanAqi.ElementAtOrDefault(i),
-            Pm25 = isForecast ? null : response.Hourly.Pm25.ElementAtOrDefault(i),
-            Pm10 = isForecast ? null : response.Hourly.Pm10.ElementAtOrDefault(i),
-            NitrogenDioxide = isForecast ? null : response.Hourly.NitrogenDioxide.ElementAtOrDefault(i),
-            LastUpdated = now
-        });
-    }
-}
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Luchtkwaliteit voor {City} succesvol gesynchroniseerd.", city.Name);
+            parsedEntries.Add((i, timestamp, timestamp > amsterdamNow));
+        }
     }
 
-    public async Task<List<AirSample>> GetSamplesAsync(string city, DateTime? start, DateTime? end)
+    if (parsedEntries.Count == 0)
+        return;
+
+    var minTimestamp = parsedEntries.Min(e => e.Timestamp);
+    var maxTimestamp = parsedEntries.Max(e => e.Timestamp);
+
+    // 2. Haal alle bestaande records voor deze stad en dit tijdsvenster in 1 query op
+    var existingSamples = await _dbContext.AirSamples
+        .Where(s => s.City == city.Name
+                && s.Timestamp >= minTimestamp
+                && s.Timestamp <= maxTimestamp)
+        .ToDictionaryAsync(s => (s.Timestamp, s.IsForecast), cancellationToken);
+
+    var newSamples = new List<AirSample>();
+
+    // 3. Verwerk alles in het geheugen
+    foreach (var (i, timestamp, isForecast) in parsedEntries)
     {
-        // Default start = vandaag (00:00), default end = start + 7 dagen
-        var startDate = start?.Date ?? DateTime.Today;
-        var endDate = end?.Date.AddDays(1).AddTicks(-1) ?? startDate.AddDays(7);
-
-        return await _dbContext.AirSamples
-            .Where(s => s.City.ToLower() == city.ToLower()
-                     && s.Timestamp >= startDate
-                     && s.Timestamp <= endDate)
-            .OrderBy(s => s.Timestamp)
-            .ToListAsync();
+        if (existingSamples.TryGetValue((timestamp, isForecast), out var existingSample))
+        {
+            // Bestaand record van hetzelfde type
+            existingSample.EuropeanAqi = response.Hourly.EuropeanAqi.ElementAtOrDefault(i);
+            existingSample.Pm25 = isForecast ? null : response.Hourly.Pm25.ElementAtOrDefault(i);
+            existingSample.Pm10 = isForecast ? null : response.Hourly.Pm10.ElementAtOrDefault(i);
+            existingSample.NitrogenDioxide = isForecast ? null : response.Hourly.NitrogenDioxide.ElementAtOrDefault(i);
+            existingSample.LastUpdated = now;
+        }
+        else
+        {
+            // Nieuw record: verzamel in de lijst voor batch-insert
+            newSamples.Add(new AirSample
+            {
+                City = city.Name,
+                Timestamp = timestamp,
+                IsForecast = isForecast,
+                EuropeanAqi = response.Hourly.EuropeanAqi.ElementAtOrDefault(i),
+                Pm25 = isForecast ? null : response.Hourly.Pm25.ElementAtOrDefault(i),
+                Pm10 = isForecast ? null : response.Hourly.Pm10.ElementAtOrDefault(i),
+                NitrogenDioxide = isForecast ? null : response.Hourly.NitrogenDioxide.ElementAtOrDefault(i),
+                LastUpdated = now
+            });
+        }
     }
+
+    // 4. Voeg alle nieuwe records in 1 batch toe en sla in 1 transactie op
+    if (newSamples.Count > 0)
+    {
+        _dbContext.AirSamples.AddRange(newSamples);
+    }
+
+    await _dbContext.SaveChangesAsync(cancellationToken);
+    _logger.LogInformation("Luchtkwaliteit voor {City} succesvol gesynchroniseerd ({NewCount} nieuw).", city.Name, newSamples.Count);
+    }
+
+   public async Task<List<AirSample>> GetSamplesAsync(string city, DateTime? start, DateTime? end, string type = "both")
+{
+    var amsterdamZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Amsterdam");
+    var amsterdamToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, amsterdamZone).Date;
+
+    var startDate = start?.Date ?? amsterdamToday;
+    var endDate = end?.Date.AddDays(1).AddTicks(-1) ?? startDate.AddDays(7);
+
+    var query = _dbContext.AirSamples
+        .Where(s => s.City.ToLower() == city.ToLower()
+                 && s.Timestamp >= startDate
+                 && s.Timestamp <= endDate);
+
+    if (type == "actual")
+        query = query.Where(s => !s.IsForecast);
+    else if (type == "forecast")
+        query = query.Where(s => s.IsForecast);
+
+    return await query
+        .OrderBy(s => s.Timestamp)
+        .ToListAsync();
+}
 }

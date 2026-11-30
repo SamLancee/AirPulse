@@ -17,7 +17,7 @@ public class AirQualityService : IAirQualityService
         return await _apiClient.FetchCitiesAsync();
     }
 
-    public async Task<List<AirSample>> GetAirQualityHistoryAsync(string cityName, DateTime? start = null, DateTime? end = null)
+    public async Task<List<AirSample>> GetAirQualityHistoryAsync(string cityName, DateTime? start = null, DateTime? end = null, string type = "both")
     {
         if (string.IsNullOrWhiteSpace(cityName))
         {

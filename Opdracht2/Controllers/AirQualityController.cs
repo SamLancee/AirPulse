@@ -26,18 +26,25 @@ public class AirQualityController : ControllerBase
     }
 
     [HttpGet("{city}")]
-    public async Task<ActionResult<List<AirSample>>> GetAirQuality(
-        string city,
-        [FromQuery] DateTime? start,
-        [FromQuery] DateTime? end)
+public async Task<ActionResult<List<AirSample>>> GetAirQuality(
+    string city,
+    [FromQuery] DateTime? start,
+    [FromQuery] DateTime? end,
+    [FromQuery] string type = "both")
+{
+    var normalizedType = type.ToLower();
+    if (normalizedType != "actual" && normalizedType != "forecast" && normalizedType != "both")
     {
-        var samples = await _airQualityService.GetSamplesAsync(city, start, end);
-
-        if (samples.Count == 0)
-        {
-            return NotFound(new { message = $"Geen metingen gevonden voor '{city}' in de opgegeven periode." });
-        }
-
-        return Ok(samples);
+        return BadRequest(new { message = "Ongeldig type. Gebruik 'actual', 'forecast' of 'both'." });
     }
+
+    var samples = await _airQualityService.GetSamplesAsync(city, start, end, normalizedType);
+
+    if (samples.Count == 0)
+    {
+        return NotFound(new { message = $"Geen metingen gevonden voor '{city}' in de opgegeven periode." });
+    }
+
+    return Ok(samples);
+}
 }

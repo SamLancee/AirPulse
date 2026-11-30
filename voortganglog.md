@@ -1,5 +1,5 @@
-26-11
-
+30-11
+Gewerkt aan de review punten die zijn doorgegeven. Deze als het goed is allemaal correct verwerkt,
 
 25-11
 Weergave van de grafiek aangepast, verschillende test cases opgeschreven

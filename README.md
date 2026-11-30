@@ -5,6 +5,7 @@ Ik vind dingen over de luchtvervuiling in het algemeen interessant. Verschillend
 
 Welke viz/UX?
 Algeheel layout scherm met bovenaan de Luchtkwaliteit voor die specifieke stad. Direct in dezelfde regel de optie om een andere stad aan te klikken of de huidige gegevens te verversen of 2 steden te vergelijken. Dan een grid layout met eerst de grote AQI badge in het midden die veranderd van kleur op basis van de waarde. Daaronder de 3 stoffen met elk hun getal. Daaronder nog een grafiek met tijdsmeeting afgelopen 24uur.
+Bewust forecast en actuele waarde tegelijkertijd weergeven. 
 
 Extra's
 Advieslabel
