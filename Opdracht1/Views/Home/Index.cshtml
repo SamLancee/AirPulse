@@ -11,7 +11,9 @@
         </div>
         <div class="col-md-6">
             <form method="get" asp-controller="Home" asp-action="Index" class="d-flex gap-2 justify-content-md-end">
-                <select name="city" class="form-select w-auto" onchange="this.form.submit()">
+                <input type="hidden" name="range" value="@Model.SelectedRange" />
+                <label for="citySelect" class="visually-hidden">Kies een stad</label>
+                <select id="citySelect" name="city" class="form-select w-auto" onchange="this.form.submit()">
                     @foreach (var cityOption in Model.AvailableCities)
                     {
                         <option value="@cityOption.Value" selected="@(cityOption.Selected ? "selected" : null)">
@@ -62,7 +64,12 @@
                     <p class="mb-2">Waarde: @(current.Pm25?.ToString("0.0") ?? "-") µg/m³</p>
                     <div class="progress" style="height: 8px;">
                         <div class="progress-bar bg-@current.GetPollutantColor(current.Pm25, 25)" 
-                             role="progressbar" style="width: @current.GetPercentage(current.Pm25, 25)%">
+                            role="progressbar"
+                            aria-label="PM 2.5 niveau"
+                            aria-valuenow="@current.GetPercentage(current.Pm25, 25)"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            style="width: @current.GetPercentage(current.Pm25, 25)%">
                         </div>
                     </div>
                 </div>
@@ -74,7 +81,12 @@
                     <p class="mb-2">Waarde: @(current.Pm10?.ToString("0.0") ?? "-") µg/m³</p>
                     <div class="progress" style="height: 8px;">
                         <div class="progress-bar bg-@current.GetPollutantColor(current.Pm10, 50)" 
-                             role="progressbar" style="width: @current.GetPercentage(current.Pm10, 50)%">
+                            role="progressbar"
+                            aria-label="PM 10 niveau"
+                            aria-valuenow="@current.GetPercentage(current.Pm10, 50)"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            style="width: @current.GetPercentage(current.Pm10, 50)%">
                         </div>
                     </div>
                 </div>
@@ -86,7 +98,12 @@
                     <p class="mb-2">Waarde: @(current.NitrogenDioxide?.ToString("0.0") ?? "-") µg/m³</p>
                     <div class="progress" style="height: 8px;">
                         <div class="progress-bar bg-@current.GetPollutantColor(current.NitrogenDioxide, 90)" 
-                             role="progressbar" style="width: @current.GetPercentage(current.NitrogenDioxide, 90)%">
+                            role="progressbar"
+                            aria-label="NO₂ niveau"
+                            aria-valuenow="@current.GetPercentage(current.NitrogenDioxide, 90)"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            style="width: @current.GetPercentage(current.NitrogenDioxide, 90)%">
                         </div>
                     </div>
                 </div>
@@ -99,6 +116,8 @@
                 <h5 class="card-title mb-0">Verloop Luchtkwaliteit (@Model.SelectedCity)</h5>
                 
                 <div>
+                    <label for="timeRangeFilter" class="visually-hidden">Kies een periode</label>
+                    <select id="timeRangeFilter" class="form-select form-select-sm" style="width: auto;" ...>
                     <select id="timeRangeFilter" class="form-select form-select-sm" style="width: auto;"
                         onchange="window.location.href = '?city=@Model.SelectedCity&range=' + this.value">
                     <option value="today" selected="@(Model.SelectedRange == "today")">Vandaag</option>
