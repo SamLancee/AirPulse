@@ -11,8 +11,19 @@ builder.Services.Configure<AirPulseSettings>(
     builder.Configuration.GetSection("AirQualitySettings"));
 
 // 2. Database (SQLite) registreren
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
 builder.Services.AddDbContext<AirPulseDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+{
+    if (!string.IsNullOrEmpty(connectionString) && connectionString.Contains("database.windows.net"))
+    {
+        options.UseSqlServer(connectionString);
+    }
+    else
+    {
+        options.UseSqlite(connectionString ?? "Data Source=airpulse.db");
+    }
+});
 
 // 3. HttpClient & Services registreren via DI
 builder.Services.AddHttpClient<IAirQualityService, OpenMeteoAirClient>();
@@ -31,7 +42,6 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AirPulseDbContext>();
     db.Database.EnsureCreated();
-
 }
 
 if (app.Environment.IsDevelopment())
